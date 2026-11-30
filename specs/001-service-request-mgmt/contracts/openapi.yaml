@@ -1,0 +1,524 @@
+openapi: 3.0.3
+info:
+  title: Municipal Service Request Management API
+  version: 0.1.0
+  description: |
+    POC REST API for resident intake/lookup and staff lifecycle management.
+    Traceability: FR-001–FR-024, BR-01–BR-13.
+servers:
+  - url: /api/v1
+tags:
+  - name: public
+  - name: staff
+  - name: supervisor
+paths:
+  /requests:
+    post:
+      tags: [public]
+      summary: Submit service request
+      operationId: submitRequest
+      description: FR-001, FR-002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitRequestBody'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitRequestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /requests/public/{referenceNumber}:
+    get:
+      tags: [public]
+      summary: Public status lookup by reference
+      operationId: getPublicRequest
+      description: FR-003, FR-004 — privacy-filtered payload only
+      parameters:
+        - $ref: '#/components/parameters/referenceNumber'
+      responses:
+        '200':
+          description: Public view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicRequestView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /staff/requests:
+    get:
+      tags: [staff]
+      summary: Search and filter requests
+      operationId: listStaffRequests
+      description: FR-006, FR-018
+      security:
+        - staffSession: []
+      parameters:
+        - name: referenceNumber
+          in: query
+          schema: { type: string }
+        - name: categoryId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RequestStatus'
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/Priority'
+        - name: departmentId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Staff list (department-scoped for DEPARTMENT_STAFF)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StaffRequestSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /staff/requests/{id}:
+    get:
+      tags: [staff]
+      summary: Staff request detail
+      operationId: getStaffRequest
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      responses:
+        '200':
+          description: Detail including version for OCC
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRequestDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /staff/requests/{id}/assign:
+    post:
+      tags: [staff]
+      summary: Assign or reassign department and priority
+      operationId: assignRequest
+      description: FR-005–FR-009, FR-023
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRequestBody'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRequestDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /staff/requests/{id}/progress:
+    post:
+      tags: [staff]
+      summary: Move Assigned → In Progress
+      operationId: progressRequest
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionedBody'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /staff/requests/{id}/resolve:
+    post:
+      tags: [staff]
+      summary: Resolve request
+      operationId: resolveRequest
+      description: FR-010 — publicResolutionOutcome required
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequestBody'
+      responses:
+        '200':
+          description: Resolved (may include notificationPreview)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveRequestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /staff/requests/{id}/reopen:
+    post:
+      tags: [staff]
+      summary: Reopen Resolved → In Progress
+      operationId: reopenRequest
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionedBody'
+      responses:
+        '200':
+          description: Reopened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /staff/requests/{id}/notes:
+    post:
+      tags: [staff]
+      summary: Add internal note
+      operationId: addInternalNote
+      description: FR-011
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body, version]
+              properties:
+                body: { type: string, minLength: 1 }
+                version: { type: integer, minimum: 0 }
+      responses:
+        '201':
+          description: Note added
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /staff/requests/{id}/possible-duplicate:
+    post:
+      tags: [staff]
+      summary: Flag possible duplicate of primary
+      operationId: flagPossibleDuplicate
+      description: FR-016
+      security:
+        - staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/requestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [primaryRequestId, version]
+              properties:
+                primaryRequestId: { type: string }
+                version: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Relationship set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRequestDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /supervisor/metrics:
+    get:
+      tags: [supervisor]
+      summary: Workload and performance metrics
+      operationId: getSupervisorMetrics
+      description: FR-014
+      security:
+        - staffSession: []
+      responses:
+        '200':
+          description: Metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupervisorMetrics'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /supervisor/exports/requests:
+    get:
+      tags: [supervisor]
+      summary: Export filtered requests as CSV
+      operationId: exportRequests
+      description: FR-015 — never includes email or phone
+      security:
+        - staffSession: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RequestStatus'
+        - name: departmentId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: CSV without contact columns
+          content:
+            text/csv:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: authjs.session-token
+      description: Auth.js staff session cookie (POC)
+  parameters:
+    referenceNumber:
+      name: referenceNumber
+      in: path
+      required: true
+      schema: { type: string }
+    requestId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Validation or illegal transition
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Unauthorized:
+      description: Not authenticated
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Forbidden:
+      description: Authenticated but not permitted
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    NotFound:
+      description: Generic not found (no enumeration leak on public lookup)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Conflict:
+      description: Stale version — refresh and retry (FR-023)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConflictBody'
+  schemas:
+    RequestStatus:
+      type: string
+      enum: [SUBMITTED, ASSIGNED, IN_PROGRESS, RESOLVED]
+    Priority:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, URGENT]
+    ErrorBody:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+        code: { type: string }
+    ConflictBody:
+      type: object
+      required: [message, code]
+      properties:
+        message:
+          type: string
+          example: This request changed since you opened it. Refresh and review before saving again.
+        code:
+          type: string
+          example: STALE_VERSION
+    VersionedBody:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 0 }
+    SubmitRequestBody:
+      type: object
+      required: [categoryId, description, publicLocation]
+      properties:
+        categoryId: { type: string }
+        description: { type: string, minLength: 1 }
+        publicLocation: { type: string, minLength: 1 }
+        contactEmail: { type: string, format: email }
+        contactPhone: { type: string }
+    SubmitRequestResponse:
+      type: object
+      required: [referenceNumber, status]
+      properties:
+        referenceNumber: { type: string }
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+    PublicRequestView:
+      type: object
+      required: [referenceNumber, status, categoryName, publicLocation, updatedAt]
+      properties:
+        referenceNumber: { type: string }
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        categoryName: { type: string }
+        publicLocation: { type: string }
+        updatedAt: { type: string, format: date-time }
+        publicResolutionOutcome:
+          type: string
+          nullable: true
+      description: Must not include notes, staff names, contact PII, or history
+    StaffRequestSummary:
+      type: object
+      required: [id, referenceNumber, status, categoryId, updatedAt, version]
+      properties:
+        id: { type: string }
+        referenceNumber: { type: string }
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        categoryId: { type: string }
+        departmentId: { type: string, nullable: true }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer }
+        possibleDuplicateOfId: { type: string, nullable: true }
+    StaffRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/StaffRequestSummary'
+        - type: object
+          properties:
+            description: { type: string }
+            publicLocation: { type: string }
+            contactEmail: { type: string, nullable: true }
+            contactPhone: { type: string, nullable: true }
+            publicResolutionOutcome: { type: string, nullable: true }
+            internalResolutionSummary: { type: string, nullable: true }
+            notes:
+              type: array
+              items:
+                $ref: '#/components/schemas/InternalNoteView'
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/HistoryEntryView'
+    InternalNoteView:
+      type: object
+      required: [id, body, authorDisplayName, createdAt]
+      properties:
+        id: { type: string }
+        body: { type: string }
+        authorDisplayName: { type: string }
+        createdAt: { type: string, format: date-time }
+    HistoryEntryView:
+      type: object
+      required: [field, toValue, createdAt]
+      properties:
+        field: { type: string }
+        fromValue: { type: string, nullable: true }
+        toValue: { type: string, nullable: true }
+        actorDisplayName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    AssignRequestBody:
+      allOf:
+        - $ref: '#/components/schemas/VersionedBody'
+        - type: object
+          required: [departmentId, priority]
+          properties:
+            departmentId: { type: string }
+            priority:
+              $ref: '#/components/schemas/Priority'
+            statusAfterReassign:
+              type: string
+              enum: [ASSIGNED, IN_PROGRESS]
+              description: When reassigning an in-progress request
+    ResolveRequestBody:
+      allOf:
+        - $ref: '#/components/schemas/VersionedBody'
+        - type: object
+          required: [publicResolutionOutcome]
+          properties:
+            publicResolutionOutcome: { type: string, minLength: 1 }
+            internalResolutionSummary: { type: string }
+    ResolveRequestResponse:
+      allOf:
+        - $ref: '#/components/schemas/StaffRequestDetail'
+        - type: object
+          properties:
+            notificationPreview:
+              type: object
+              nullable: true
+              properties:
+                created: { type: boolean }
+                bodyPreview: { type: string }
+    SupervisorMetrics:
+      type: object
+      required: [openTotal, byStatus, byDepartment]
+      properties:
+        openTotal: { type: integer }
+        byStatus:
+          type: object
+          additionalProperties: { type: integer }
+        byDepartment:
+          type: object
+          additionalProperties: { type: integer }
+        averageResolutionHours:
+          type: number
+          nullable: true
+          description: Null when no resolved requests
